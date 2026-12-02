@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 import joblib
 import matplotlib.pyplot as plt
@@ -16,8 +17,11 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import config
+from ui.theme import (COLORS, empty_state, inject_theme, kpi_row, nav_label, page_header,
+                      section, sidebar_brand)
 
-st.set_page_config(page_title="Spotify Music Analytics", page_icon="🎵", layout="wide")
+st.set_page_config(page_title="Spotify Music Analytics", page_icon=":material/graphic_eq:", layout="wide")
+inject_theme()
 
 FEATURE_LABELS = {
     "danceability": "Danceability (dễ nhảy)", "energy": "Energy (năng lượng)",
@@ -30,7 +34,7 @@ FEATURE_LABELS = {
 }
 RADAR_FEATS = ["danceability", "energy", "speechiness", "acousticness",
                "instrumentalness", "liveness", "valence"]
-SPOTIFY_GREEN = "#1DB954"
+SPOTIFY_GREEN = COLORS["primary"]  # tên cũ giữ lại để tương thích
 
 
 def lbl(f):
@@ -117,14 +121,22 @@ MA = load_model_artifacts() if (config.MODEL_DIR / "metrics.json").exists() else
 # --------------------------------------------------------------------------- #
 # Sidebar
 # --------------------------------------------------------------------------- #
-st.sidebar.title("🎵 Spotify Analytics")
-page = st.sidebar.radio("Chức năng", [
-    "🏠 Tổng quan", "📊 Khám phá dữ liệu (EDA)", "🧩 Phân cụm bài hát",
-    "🎯 Dự đoán & giải thích độ phổ biến", "🔎 Tra cứu & gợi ý bài hát",
-    "🌐 Spotify Web API (trực tiếp)",
-])
-st.sidebar.markdown("---")
-st.sidebar.subheader("Bộ lọc dữ liệu")
+sidebar_brand()
+PAGES = {
+    "Tổng quan": ("dashboard", "Phân tích"),
+    "Khám phá dữ liệu": ("bar_chart", "Phân tích"),
+    "Phân cụm bài hát": ("hub", "Phân tích"),
+    "Dự đoán độ phổ biến": ("model_training", "Mô hình"),
+    "Tra cứu & gợi ý": ("search", "Mô hình"),
+    "Spotify Web API": ("cloud_sync", "Dữ liệu"),
+}
+nav_label("Điều hướng")
+_qp = st.query_params.get("page", "")
+_idx = list(PAGES).index(_qp) if _qp in PAGES else 0
+page = st.sidebar.radio("Điều hướng", list(PAGES), index=_idx, label_visibility="collapsed",
+                        format_func=lambda p: f":material/{PAGES[p][0]}: {p}")
+st.query_params["page"] = page
+nav_label("Bộ lọc dữ liệu")
 all_genres = sorted(df["track_genre"].unique())
 sel_genres = st.sidebar.multiselect("Thể loại", all_genres, placeholder="Tất cả thể loại")
 pop_range = st.sidebar.slider("Độ phổ biến", 0, 100, (0, 100))
@@ -132,49 +144,50 @@ fdf = df[df["popularity"].between(*pop_range)]
 if sel_genres:
     fdf = fdf[fdf["track_genre"].isin(sel_genres)]
 st.sidebar.caption(f"Đang hiển thị **{len(fdf):,}** / {len(df):,} bài hát")
-st.sidebar.markdown("---")
+if fdf.empty:
+    page_header(page, eyebrow=PAGES[page][1])
+    empty_state("Không có bài hát phù hợp bộ lọc", "Mở rộng khoảng độ phổ biến hoặc bỏ bớt thể loại ở thanh bên.")
+    st.stop()
+st.sidebar.divider()
 st.sidebar.caption("Nguồn: Spotify Web API · " + config.DATASET_INFO["name"])
 
 
 # =========================================================================== #
 # 1. TỔNG QUAN
 # =========================================================================== #
-if page == "🏠 Tổng quan":
-    st.title("Phân tích, khai phá và trực quan hóa đặc trưng âm nhạc Spotify")
+if page == "Tổng quan":
+    page_header("Tổng quan đặc trưng âm nhạc", "Phân tích, khai phá và trực quan hóa dữ liệu Spotify bằng học máy.", "Tổng quan")
     st.markdown(
         "Ứng dụng các kỹ thuật học máy: **K-Means, DBSCAN, Hierarchical Clustering** kết hợp "
         "**PCA, UMAP** để khám phá nhóm bài hát tương đồng; **Random Forest, XGBoost + SHAP** "
         "để dự đoán và giải thích độ phổ biến.")
-    c = st.columns(5)
-    c[0].metric("Số bài hát", f"{len(fdf):,}")
-    c[1].metric("Nghệ sĩ", f"{fdf['main_artist'].nunique():,}")
-    c[2].metric("Thể loại", f"{fdf['track_genre'].nunique()}")
-    c[3].metric("Popularity TB", f"{fdf['popularity'].mean():.1f}")
-    c[4].metric("Tempo TB", f"{fdf['tempo'].mean():.0f} BPM")
-
-    with st.expander("📚 Nguồn dữ liệu chính thống", expanded=True):
+    kpi_row([("Số bài hát", f"{len(fdf):,}"), ("Nghệ sĩ", f"{fdf['main_artist'].nunique():,}"),
+             ("Thể loại", f"{fdf['track_genre'].nunique()}"), ("Popularity TB", f"{fdf['popularity'].mean():.1f}"),
+             ("Tempo TB", f"{fdf['tempo'].mean():.0f} BPM")])
+    section("Nguồn dữ liệu", "Toàn bộ dữ liệu bắt nguồn từ Spotify Web API chính thức.")
+    with st.expander("Nguồn dữ liệu chính thống", expanded=True):
         st.markdown(f"""
 - **Spotify Web API** (chính thức): {config.DATASET_INFO['source']}
   – endpoint `/tracks` (metadata, popularity) và `/audio-features` (danceability, energy, tempo, valence, ...).
 - **Bộ dữ liệu**: *{config.DATASET_INFO['name']}* – 114 thể loại, được thu thập bằng Spotify Web API.
   Bản gốc: [Kaggle]({config.DATASET_INFO['kaggle']}) · Bản sao: [Hugging Face]({config.DATASET_INFO['mirror']}) · Giấy phép {config.DATASET_INFO['license']}.
-- Mọi `track_id` đều là mã định danh chính thức của Spotify và có thể kiểm chứng trực tiếp tại trang **🌐 Spotify Web API**.
+- Mọi `track_id` đều là mã định danh chính thức của Spotify và có thể kiểm chứng trực tiếp tại trang **Spotify Web API**.
 
-> ⚠️ Từ 27/11/2024, Spotify đã ngừng cung cấp `/audio-features` cho ứng dụng mới,
+> **Lưu ý:** từ 27/11/2024, Spotify đã ngừng cung cấp `/audio-features` cho ứng dụng mới,
 > vì vậy các đặc trưng âm thanh được lấy từ bộ dữ liệu đã thu thập qua API trước thời điểm này.
 """)
-    st.subheader("Mẫu dữ liệu")
+    section("Mẫu dữ liệu", "200 bản ghi đầu tiên theo bộ lọc hiện tại.")
     st.dataframe(fdf[["track_name", "artists", "track_genre", "popularity", "energy",
                       "valence", "tempo", "danceability", "mood"]].head(200), width="stretch")
-    st.subheader("Mô tả thống kê các đặc trưng âm thanh")
+    section("Thống kê mô tả", "Trung bình, độ lệch chuẩn và phân vị của các đặc trưng âm thanh.")
     st.dataframe(fdf[config.AUDIO_FEATURES + ["popularity", "duration_min"]].describe().T
                  .style.format("{:.3f}"), width="stretch")
 
 # =========================================================================== #
 # 2. EDA
 # =========================================================================== #
-elif page == "📊 Khám phá dữ liệu (EDA)":
-    st.title("📊 Khám phá dữ liệu")
+elif page == "Khám phá dữ liệu":
+    page_header("Khám phá dữ liệu", "Phân phối, tương quan, thể loại, cảm xúc và nghệ sĩ.", "Phân tích")
     t1, t2, t3, t4 = st.tabs(["Phân phối & tương quan", "Thể loại", "Cảm xúc & tempo",
                               "Nghệ sĩ & độ phổ biến"])
     with t1:
@@ -190,7 +203,7 @@ elif page == "📊 Khám phá dữ liệu (EDA)":
         fig.update_layout(height=520)
         c2.plotly_chart(fig, width="stretch")
 
-        st.subheader("Quan hệ giữa hai đặc trưng")
+        section("Quan hệ giữa hai đặc trưng", "Chọn hai đặc trưng và biến dùng để tô màu.")
         c1, c2, c3 = st.columns(3)
         xf = c1.selectbox("Trục X", config.AUDIO_FEATURES, index=1, format_func=lbl)
         yf = c2.selectbox("Trục Y", config.AUDIO_FEATURES + ["popularity"], index=8, format_func=lbl)
@@ -220,7 +233,7 @@ elif page == "📊 Khám phá dữ liệu (EDA)":
         fig.update_layout(height=650)
         st.plotly_chart(fig, width="stretch")
 
-        st.subheader("So sánh hồ sơ âm thanh của các thể loại")
+        section("So sánh hồ sơ âm thanh", "Chọn một hoặc nhiều thể loại để so sánh trên biểu đồ radar.")
         cmp = st.multiselect("Chọn thể loại", all_genres,
                              default=[x for x in ["pop", "rock", "classical", "hip-hop"] if x in all_genres])
         if cmp:
@@ -278,7 +291,7 @@ elif page == "📊 Khám phá dữ liệu (EDA)":
         fig = px.box(fdf, x="explicit", y="popularity", color="explicit",
                      title="Popularity: bài có nội dung explicit (1) vs không (0)")
         c2.plotly_chart(fig, width="stretch")
-        st.subheader("Top bài hát phổ biến nhất")
+        section("Top 50 bài hát phổ biến nhất")
         st.dataframe(fdf.nlargest(50, "popularity")[["track_name", "artists", "track_genre",
                                                      "popularity", "energy", "valence", "tempo"]],
                      width="stretch")
@@ -286,10 +299,10 @@ elif page == "📊 Khám phá dữ liệu (EDA)":
 # =========================================================================== #
 # 3. PHÂN CỤM
 # =========================================================================== #
-elif page == "🧩 Phân cụm bài hát":
-    st.title("🧩 Phân cụm bài hát tương đồng")
+elif page == "Phân cụm bài hát":
+    page_header("Phân cụm bài hát", "K-Means, DBSCAN và Hierarchical kết hợp PCA, UMAP.", "Phân tích")
     if CA is None:
-        st.warning("Chưa có kết quả phân cụm. Chạy `python run_pipeline.py`."); st.stop()
+        empty_state("Chưa có kết quả phân cụm", "Chạy `python run_pipeline.py` rồi tải lại trang."); st.stop()
     M = CA["metrics"]
     names = load_cluster_models()["names"]
     samp = CA["sample"].merge(df, on="track_id", how="left")
@@ -445,11 +458,11 @@ elif page == "🧩 Phân cụm bài hát":
 # =========================================================================== #
 # 4. DỰ ĐOÁN & SHAP
 # =========================================================================== #
-elif page == "🎯 Dự đoán & giải thích độ phổ biến":
+elif page == "Dự đoán độ phổ biến":
     import shap
-    st.title("🎯 Dự đoán & giải thích độ phổ biến")
+    page_header("Dự đoán độ phổ biến", "Random Forest, XGBoost và giải thích bằng SHAP.", "Mô hình")
     if MA is None:
-        st.warning("Chưa có mô hình. Chạy `python run_pipeline.py`."); st.stop()
+        empty_state("Chưa có mô hình được huấn luyện", "Chạy `python run_pipeline.py` rồi tải lại trang."); st.stop()
     M = MA["metrics"]; feats = M["features"]
     tm, ts, tw = st.tabs(["Hiệu năng mô hình", "Giải thích SHAP", "Dự đoán thử (What-if)"])
 
@@ -458,7 +471,7 @@ elif page == "🎯 Dự đoán & giải thích độ phổ biến":
                 [("Baseline (trung bình)", "baseline_mean"), ("Random Forest", "random_forest"),
                  ("XGBoost", "xgboost")]]
         st.dataframe(pd.DataFrame(rows).style.format(precision=3)
-                     .highlight_max(subset=["R2"], color="#c8f7c5"), width="stretch")
+                     .highlight_max(subset=["R2"], color="#DBEAFE"), width="stretch")
         if "xgb_best_params" in M:
             st.caption(f"Tham số XGBoost tốt nhất (RandomizedSearchCV): {M['xgb_best_params']}")
         st.caption(f"Train: {M['n_train']:,} · Test: {M['n_test']:,} bài hát")
@@ -494,7 +507,7 @@ elif page == "🎯 Dự đoán & giải thích độ phổ biến":
         plt.title("SHAP summary (beeswarm)")
         c2.pyplot(plt.gcf(), clear_figure=True)
 
-        st.subheader("Biểu đồ phụ thuộc SHAP")
+        section("Biểu đồ phụ thuộc SHAP", "Cách giá trị một đặc trưng làm thay đổi dự đoán.")
         c1, c2 = st.columns(2)
         fsel = c1.selectbox("Đặc trưng", feats, index=feats.index("genre_popularity_te")
                             if "genre_popularity_te" in feats else 0, format_func=lbl)
@@ -505,7 +518,7 @@ elif page == "🎯 Dự đoán & giải thích độ phổ biến":
                          color_continuous_scale="RdBu_r")
         st.plotly_chart(fig, width="stretch")
 
-        st.subheader("Giải thích một bài hát cụ thể")
+        section("Giải thích một bài hát", "Đóng góp của từng đặc trưng vào dự đoán cho bài được chọn.")
         info = df.set_index("track_id").loc[tids, ["track_name", "artists", "popularity"]]
         opts = list(range(len(tids)))
         j = st.selectbox("Chọn bài hát", opts,
@@ -521,39 +534,68 @@ elif page == "🎯 Dự đoán & giải thích độ phổ biến":
 
     with tw:
         models = load_models()
-        st.markdown("Điều chỉnh các đặc trưng để xem mô hình dự đoán độ phổ biến thay đổi thế nào.")
-        c1, c2, c3 = st.columns(3)
-        genre = c1.selectbox("Thể loại", all_genres, index=all_genres.index("pop") if "pop" in all_genres else 0)
-        vals = {}
-        sliders = {"danceability": (0., 1., .6), "energy": (0., 1., .65), "valence": (0., 1., .5),
-                   "acousticness": (0., 1., .2), "instrumentalness": (0., 1., .0),
-                   "speechiness": (0., 1., .06), "liveness": (0., 1., .15),
-                   "loudness": (-40., 2., -6.), "tempo": (50., 220., 120.), "duration_min": (0.5, 10., 3.5)}
-        cols = [c1, c2, c3]
-        for n_, (f, (lo, hi, dv)) in enumerate(sliders.items()):
-            vals[f] = cols[(n_ + 1) % 3].slider(lbl(f), lo, hi, dv)
-        vals["key"] = c1.selectbox("Key", list(range(12)), index=0)
-        vals["mode"] = c2.selectbox("Mode", [1, 0], format_func=lambda x: "Major" if x else "Minor")
-        vals["time_signature"] = c3.selectbox("Nhịp", [3, 4, 5, 1], index=1)
-        vals["explicit"] = int(c1.checkbox("Explicit"))
-        vals["genre_popularity_te"] = models["encoder"].transform(pd.Series([genre]))[0]
+        DEFAULTS = {"w_genre": "pop" if "pop" in all_genres else all_genres[0], "w_danceability": .6, "w_energy": .65,
+                    "w_valence": .5, "w_acousticness": .2, "w_instrumentalness": 0., "w_speechiness": .06,
+                    "w_liveness": .15, "w_loudness": -6., "w_tempo": 120., "w_duration_min": 3.5,
+                    "w_key": 0, "w_mode": 1, "w_time_signature": 4, "w_explicit": False}
+        for k_, v_ in DEFAULTS.items():
+            st.session_state.setdefault(k_, v_)
+
+        left, right = st.columns([3, 2], gap="large")
+        with left:
+            section("Thông tin chung", "Thể loại là yếu tố ảnh hưởng mạnh nhất tới độ phổ biến.")
+            g1, g2 = st.columns([2, 1])
+            g1.selectbox("Thể loại", all_genres, key="w_genre",
+                         help="Mã hóa bằng độ phổ biến trung bình của thể loại (target encoding).")
+            g2.checkbox("Nội dung explicit", key="w_explicit")
+            section("Cảm xúc và năng lượng")
+            a, b, c = st.columns(3)
+            a.slider(lbl("energy"), 0., 1., key="w_energy")
+            b.slider(lbl("valence"), 0., 1., key="w_valence")
+            c.slider(lbl("danceability"), 0., 1., key="w_danceability")
+            section("Đặc tính âm học")
+            a, b, c = st.columns(3)
+            a.slider(lbl("acousticness"), 0., 1., key="w_acousticness")
+            b.slider(lbl("instrumentalness"), 0., 1., key="w_instrumentalness")
+            c.slider(lbl("speechiness"), 0., 1., key="w_speechiness")
+            a.slider(lbl("liveness"), 0., 1., key="w_liveness")
+            b.slider(lbl("loudness"), -40., 2., key="w_loudness")
+            section("Cấu trúc nhạc")
+            a, b, c = st.columns(3)
+            a.slider(lbl("tempo"), 50., 220., key="w_tempo")
+            b.slider(lbl("duration_min"), 0.5, 10., key="w_duration_min")
+            c.selectbox("Nhịp (time signature)", [3, 4, 5, 1], key="w_time_signature")
+            a.selectbox("Tông (key)", list(range(12)), key="w_key")
+            b.selectbox("Điệu thức (mode)", [1, 0], key="w_mode", format_func=lambda x: "Major" if x else "Minor")
+            st.button("Đặt lại giá trị mặc định", icon=":material/restart_alt:",
+                      on_click=lambda: st.session_state.update(DEFAULTS))
+
+        ss = st.session_state
+        vals = {f: ss[f"w_{f}"] for f in ["danceability", "energy", "valence", "acousticness", "instrumentalness",
+                                         "speechiness", "liveness", "loudness", "tempo", "duration_min",
+                                         "key", "mode", "time_signature"]}
+        vals["explicit"] = int(ss["w_explicit"])
+        vals["genre_popularity_te"] = models["encoder"].transform(pd.Series([ss["w_genre"]]))[0]
         x = pd.DataFrame([vals])[feats].astype(float)
         p_x = float(models["xgboost"].predict(x)[0]); p_r = float(models["random_forest"].predict(x)[0])
-        k1, k2 = st.columns(2)
-        k1.metric("XGBoost dự đoán", f"{p_x:.1f} / 100")
-        k2.metric("Random Forest dự đoán", f"{p_r:.1f} / 100")
-        ex = shap.TreeExplainer(models["xgboost"])
-        e = ex(x)
-        e.feature_names = [lbl(f) for f in feats]
-        plt.figure()
-        shap.plots.waterfall(e[0], max_display=12, show=False)
-        st.pyplot(plt.gcf(), clear_figure=True)
+        with right:
+            section("Kết quả dự đoán", "Cập nhật ngay khi bạn thay đổi đầu vào.")
+            k1, k2 = st.columns(2)
+            k1.metric("XGBoost", f"{p_x:.1f}")
+            k2.metric("Random Forest", f"{p_r:.1f}")
+            st.caption("Thang điểm 0–100. Sai số trung bình tuyệt đối (MAE) của mô hình khoảng 10 điểm.")
+            ex = shap.TreeExplainer(models["xgboost"])
+            e = ex(x)
+            e.feature_names = [lbl(f) for f in feats]
+            plt.figure()
+            shap.plots.waterfall(e[0], max_display=10, show=False)
+            st.pyplot(plt.gcf(), clear_figure=True)
 
 # =========================================================================== #
 # 5. TRA CỨU & GỢI Ý
 # =========================================================================== #
-elif page == "🔎 Tra cứu & gợi ý bài hát":
-    st.title("🔎 Tra cứu & gợi ý bài hát tương đồng")
+elif page == "Tra cứu & gợi ý":
+    page_header("Tra cứu & gợi ý", "Tìm bài hát và xem 10 bài tương đồng theo đặc trưng âm thanh.", "Mô hình")
     cm = load_cluster_models()
     q = st.text_input("Nhập tên bài hát hoặc nghệ sĩ", "Shape of You")
     res = df[df["track_name"].str.contains(q, case=False, na=False, regex=False) |
@@ -586,52 +628,90 @@ elif page == "🔎 Tra cứu & gợi ý bài hát":
             pos = df.index[df["track_id"] == tid][0]
             dist, idx = nn.kneighbors(Xall[pos:pos + 1], n_neighbors=11)
             sim = df.iloc[idx[0][1:]].assign(distance=dist[0][1:])
-            st.subheader("🎧 10 bài hát tương đồng nhất (theo đặc trưng âm thanh)")
+            section("10 bài hát tương đồng nhất", "Khoảng cách Euclid trên đặc trưng âm thanh đã chuẩn hóa; càng nhỏ càng giống.")
             st.dataframe(sim[["track_name", "artists", "track_genre", "popularity", "energy",
                               "valence", "tempo", "distance"]], width="stretch")
 
 # =========================================================================== #
 # 6. SPOTIFY WEB API
 # =========================================================================== #
-elif page == "🌐 Spotify Web API (trực tiếp)":
+elif page == "Spotify Web API":
     from src import data_collection as dc
-    st.title("🌐 Kết nối Spotify Web API chính thức")
-    st.markdown("Xác thực bằng **Client Credentials Flow**. Tạo ứng dụng tại "
-                "[developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) để lấy Client ID/Secret.")
-    c1, c2 = st.columns(2)
-    cid = c1.text_input("Client ID", os.getenv("SPOTIFY_CLIENT_ID", ""), type="password")
-    secret = c2.text_input("Client Secret", os.getenv("SPOTIFY_CLIENT_SECRET", ""), type="password")
-    if not (cid and secret):
-        st.info("Nhập Client ID / Secret (hoặc khai báo trong file `.env`) để sử dụng.")
+    page_header("Spotify Web API", "Kết nối API chính thức để tìm kiếm và kiểm chứng dữ liệu.", "Dữ liệu")
+    HEX32 = re.compile(r"^[0-9a-fA-F]{32}$")
+    section("Xác thực", "Client Credentials Flow. Tạo ứng dụng tại developer.spotify.com/dashboard để lấy Client ID và Client Secret. "
+                        "Thông tin chỉ lưu trong phiên làm việc hiện tại.")
+    env_ok = bool(os.getenv("SPOTIFY_CLIENT_ID") and os.getenv("SPOTIFY_CLIENT_SECRET"))
+    with st.form("spotify_auth"):
+        c1, c2 = st.columns(2)
+        cid_in = c1.text_input("Client ID *", os.getenv("SPOTIFY_CLIENT_ID", ""), type="password",
+                               placeholder="32 ký tự hexa", help="Bắt buộc. Lấy từ Spotify Developer Dashboard.")
+        sec_in = c2.text_input("Client Secret *", os.getenv("SPOTIFY_CLIENT_SECRET", ""), type="password",
+                               placeholder="32 ký tự hexa", help="Bắt buộc. Không chia sẻ giá trị này.")
+        submitted = st.form_submit_button("Kết nối", type="primary", icon=":material/link:")
+    if submitted:
+        errs = []
+        if not cid_in: errs.append("Client ID là bắt buộc.")
+        elif not HEX32.match(cid_in.strip()): errs.append("Client ID phải gồm 32 ký tự hexa (0-9, a-f).")
+        if not sec_in: errs.append("Client Secret là bắt buộc.")
+        elif not HEX32.match(sec_in.strip()): errs.append("Client Secret phải gồm 32 ký tự hexa (0-9, a-f).")
+        if errs:
+            for m_ in errs: st.error(m_, icon=":material/error:")
+            st.session_state.pop("sp_creds", None)
+        else:
+            try:
+                with st.spinner("Đang xác thực với Spotify..."):
+                    dc.get_spotify_client(cid_in.strip(), sec_in.strip()).search(q="a", type="track", limit=1)
+                st.session_state["sp_creds"] = (cid_in.strip(), sec_in.strip())
+                st.success("Kết nối thành công.", icon=":material/check_circle:")
+            except Exception as e:  # noqa: BLE001
+                st.session_state.pop("sp_creds", None)
+                st.error(f"Xác thực thất bại: {e}. Kiểm tra lại Client ID/Secret.", icon=":material/error:")
+    creds = st.session_state.get("sp_creds")
+    if creds is None and env_ok and not submitted:
+        creds = (os.getenv("SPOTIFY_CLIENT_ID"), os.getenv("SPOTIFY_CLIENT_SECRET"))
+        st.caption("Đang dùng thông tin trong file `.env`.")
+    if creds is None:
+        empty_state("Chưa kết nối Spotify Web API", "Nhập Client ID và Client Secret ở trên, hoặc khai báo trong file `.env`.")
         st.stop()
     try:
-        sp = dc.get_spotify_client(cid, secret)
+        sp = dc.get_spotify_client(*creds)
     except Exception as e:  # noqa: BLE001
-        st.error(f"Lỗi xác thực: {e}"); st.stop()
+        st.error(f"Lỗi xác thực: {e}", icon=":material/error:"); st.stop()
 
     t1, t2 = st.tabs(["Tìm kiếm bài hát", "Kiểm chứng bộ dữ liệu"])
     with t1:
-        q = st.text_input("Từ khóa (hỗ trợ cú pháp Spotify, vd. `genre:pop year:2024`)", "Sơn Tùng M-TP")
-        if st.button("Tìm kiếm", type="primary"):
-            try:
-                r = dc.search_tracks(sp, q, limit=10)
-                st.session_state["api_res"] = r
-            except Exception as e:  # noqa: BLE001
-                st.error(f"Lỗi API: {e}")
+        with st.form("spotify_search"):
+            q = st.text_input("Từ khóa", "Sơn Tùng M-TP", placeholder="Tên bài hát, nghệ sĩ hoặc genre:pop year:2024",
+                              help="Hỗ trợ cú pháp tìm kiếm của Spotify.")
+            go_ = st.form_submit_button("Tìm kiếm", type="primary", icon=":material/search:")
+        if go_:
+            if not q.strip():
+                st.error("Nhập từ khóa tìm kiếm.", icon=":material/error:")
+            else:
+                try:
+                    with st.spinner("Đang tìm kiếm..."):
+                        st.session_state["api_res"] = dc.search_tracks(sp, q.strip(), limit=10)
+                except Exception as e:  # noqa: BLE001
+                    st.error(f"Lỗi API: {e}", icon=":material/error:")
         r = st.session_state.get("api_res")
-        if r is not None and not r.empty:
+        if r is not None and r.empty:
+            empty_state("Không có kết quả", "Thử từ khóa khác hoặc bỏ bớt bộ lọc cú pháp.")
+        elif r is not None:
             st.dataframe(r[["track_name", "artists", "album_name", "release_date", "popularity",
-                            "explicit", "spotify_url"]], width="stretch")
+                            "explicit", "spotify_url"]], width="stretch",
+                         column_config={"spotify_url": st.column_config.LinkColumn("Spotify", display_text="Mở"),
+                                        "popularity": st.column_config.ProgressColumn("Popularity", min_value=0, max_value=100)})
             tid = st.selectbox("Nghe thử", r["track_id"],
                                format_func=lambda t: r.set_index("track_id").loc[t, "track_name"])
             st.iframe(f"https://open.spotify.com/embed/track/{tid}", height=160)
             in_ds = df[df["track_id"].isin(r["track_id"])]
             st.caption(f"{len(in_ds)} / {len(r)} bài có trong bộ dữ liệu phân tích.")
-            if st.button("Thử lấy audio-features từ API"):
+            if st.button("Thử lấy audio-features từ API", icon=":material/graphic_eq:"):
                 f = dc.try_audio_features(sp, r["track_id"].tolist())
                 if f is None:
                     st.warning("Ứng dụng của bạn không có quyền truy cập `/audio-features` "
-                               "(Spotify hạn chế từ 27/11/2024).")
+                               "(Spotify hạn chế từ 27/11/2024).", icon=":material/lock:")
                 else:
                     st.dataframe(f, width="stretch")
     with t2:
