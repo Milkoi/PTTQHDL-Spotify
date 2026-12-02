@@ -1,0 +1,48 @@
+{
+  "baseline_mean": {
+    "R2": -0.00011930795145920214,
+    "RMSE": 20.536158840536235,
+    "MAE": 17.21143940530397
+  },
+  "random_forest": {
+    "R2": 0.46976699931095056,
+    "RMSE": 14.95294327897289,
+    "MAE": 10.38339007023445
+  },
+  "xgb_best_params": {
+    "subsample": 1.0,
+    "n_estimators": 600,
+    "min_child_weight": 1,
+    "max_depth": 10,
+    "learning_rate": 0.03,
+    "colsample_bytree": 0.8
+  },
+  "xgboost": {
+    "R2": 0.46821140164091546,
+    "RMSE": 14.974861688490003,
+    "MAE": 10.327292147357767
+  },
+  "shap_expected_value": {
+    "xgboost": 33.151878356933594,
+    "random_forest": 33.15278326727331
+  },
+  "features": [
+    "danceability",
+    "energy",
+    "loudness",
+    "speechiness",
+    "acousticness",
+    "instrumentalness",
+    "liveness",
+    "valence",
+    "tempo",
+    "duration_min",
+    "key",
+    "mode",
+    "time_signature",
+    "explicit",
+    "genre_popularity_te"
+  ],
+  "n_train": 71652,
+  "n_test": 17914
+}

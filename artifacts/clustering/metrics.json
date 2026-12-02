@@ -1,0 +1,28 @@
+{
+  "kmeans": {
+    "n_clusters": 7,
+    "n_samples": 89566,
+    "silhouette": 0.19544865376752613,
+    "davies_bouldin": 1.383720195631397,
+    "calinski_harabasz": 17024.164302076686
+  },
+  "dbscan": {
+    "n_clusters": 4,
+    "eps": 0.2848869752483199,
+    "min_samples": 30,
+    "noise_ratio": 0.0087,
+    "n_samples": 20000,
+    "space": "UMAP-2D",
+    "silhouette": 0.21732524737626177,
+    "davies_bouldin": 1.4913604705602366,
+    "calinski_harabasz": 2360.0329433632123
+  },
+  "hierarchical": {
+    "n_clusters": 7,
+    "linkage": "ward",
+    "n_samples": 5000,
+    "silhouette": 0.14900969838493644,
+    "davies_bouldin": 1.6009100658391795,
+    "calinski_harabasz": 774.8955444411326
+  }
+}
