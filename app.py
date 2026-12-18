@@ -1,4 +1,4 @@
-﻿"""
+"""
 Dashboard tương tác – Phân tích, khai phá & trực quan hóa đặc trưng âm nhạc Spotify.
 Chạy:  streamlit run app.py
 """
@@ -164,18 +164,6 @@ if page == "Tổng quan":
     kpi_row([("Số bài hát", f"{len(fdf):,}"), ("Nghệ sĩ", f"{fdf['main_artist'].nunique():,}"),
              ("Thể loại", f"{fdf['track_genre'].nunique()}"), ("Popularity TB", f"{fdf['popularity'].mean():.1f}"),
              ("Tempo TB", f"{fdf['tempo'].mean():.0f} BPM")])
-    section("Nguồn dữ liệu", "Toàn bộ dữ liệu bắt nguồn từ Spotify Web API chính thức.")
-    with st.expander("Nguồn dữ liệu chính thống", expanded=True):
-        st.markdown(f"""
-- **Spotify Web API** (chính thức): {config.DATASET_INFO['source']}
-  – endpoint `/tracks` (metadata, popularity) và `/audio-features` (danceability, energy, tempo, valence, ...).
-- **Bộ dữ liệu**: *{config.DATASET_INFO['name']}* – 114 thể loại, được thu thập bằng Spotify Web API.
-  Bản gốc: [Kaggle]({config.DATASET_INFO['kaggle']}) · Bản sao: [Hugging Face]({config.DATASET_INFO['mirror']}) · Giấy phép {config.DATASET_INFO['license']}.
-- Mọi `track_id` đều là mã định danh chính thức của Spotify và có thể kiểm chứng trực tiếp tại trang **Spotify Web API**.
-
-> **Lưu ý:** từ 27/11/2024, Spotify đã ngừng cung cấp `/audio-features` cho ứng dụng mới,
-> vì vậy các đặc trưng âm thanh được lấy từ bộ dữ liệu đã thu thập qua API trước thời điểm này.
-""")
     section("Mẫu dữ liệu", "200 bản ghi đầu tiên theo bộ lọc hiện tại.")
     st.dataframe(fdf[["track_name", "artists", "track_genre", "popularity", "energy",
                       "valence", "tempo", "danceability", "mood"]].head(200), width="stretch")
